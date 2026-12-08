@@ -57,6 +57,8 @@ pub struct EditorTools {
     pub closed: bool,
     /// Natural outlines and contour alignment for new closed regions.
     pub region: crate::region::RegionSettings,
+    /// Optional procedural surface applied to newly drawn closed regions.
+    pub surface: Option<crate::surface::RegionSurface>,
     /// New ordinary map node name.
     pub node_name: String,
     /// Candidate host identity for the anchor placement tool.
@@ -85,6 +87,7 @@ impl Default for EditorTools {
             smooth: false,
             closed: false,
             region: Default::default(),
+            surface: None,
             node_name: "New place".into(),
             anchor: None,
             scatter: crate::map::ScatterSettings::default(),
@@ -190,7 +193,19 @@ impl PathDraft {
             object.geometry = geometry;
             Ok(Some(Command::PutObject { object, index }))
         } else {
-            create_object(s, revision, tools, geometry).map(Some)
+            let mut command = create_object(s, revision, tools, geometry)?;
+            if let Command::PutObject { object, .. } = &mut command {
+                if tools.closed {
+                    if let Some(surface) = &tools.surface {
+                        let mut cfg = surface.clone();
+                        cfg.seed = cfg
+                            .seed
+                            .wrapping_add(revision.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                        crate::surface::set_surface(object, cfg)?;
+                    }
+                }
+            }
+            Ok(Some(command))
         }
     }
     /// Add a point if sufficiently far from the last in screen pixels. Double
@@ -379,6 +394,14 @@ pub fn brush_commands(
                 .insert("map:ribbon".into(), serde_json::json!({"version":1}));
             object.paint.fill = object.paint.color.clone();
             object.paint.width = Some(0.65);
+        } else if tools.closed {
+            if let Some(surface) = &tools.surface {
+                let mut cfg = surface.clone();
+                cfg.seed = cfg
+                    .seed
+                    .wrapping_add(revision.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                crate::surface::set_surface(object, cfg)?;
+            }
         }
     }
     // The caller commits atomically; reject expanded outlines before showing them.

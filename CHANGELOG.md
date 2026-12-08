@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+Upgrading from 0.2: Document schema remains v1 (`map:surface` is stored in object extensions). Existing `builtin:atlas` maps automatically gain deterministic shaded terrain relief, coastal bathymetry and drop-shadow styling while keeping flat solid fills available via `SurfaceKind::Flat` or `builtin:paper` / `builtin:simple`. `EditorTools` adds `surface: Option<RegionSurface>` (default `None`), and `MapArtwork` adds `terrain_relief: bool` (default `false`).
+
+- New `surface` module: deterministic procedural cartographic region surfaces (`Relief`, `Mountains`, `Hills`, `Grassland`, `Forest`, `Water`, `Desert`, `Marsh`, `Tundra`, `City`, `Flat`) with seeded variation, exact interior Euclidean distance fields, C² domain-warped ridged multifractal lighting, seamless periodic tiling for unbounded ground sheets, atomic `apply_surface` commands, and live `preview_data_uri` swatch rendering.
+- Upgraded `builtin:atlas` paper-atlas artwork with shaded terrain relief, soft coastal bathymetry bands, subtle coastal drop shadows, and refined cartographic palette; identical in live canvas and standalone `export_svg`.
+- Faster interactive brush/scatter drag previews via `scene::object_preview_svg` (defers surface rasterization until commit) and thread-local raster caching.
+- Seamless viewport-wide paper grain (`scene::paper_rect_svg`) and frame-free background handling when `constrain_to_frame` is disabled on unbounded canvases.
+- Built-in `EditorProperties`, demo playground studio, and website showcase updated with surface style pickers, live texture swatches, and seed shuffling.
+
 ## 0.2.0 — 2026-11-13
 
 Upgrading from 0.1: `MapCanvas { label: "…".into() }` becomes `label: Some("…".into())` (or set `labels: CanvasLabels { canvas, .. }`). Built-in UI text and resource display names are now English; pass `CanvasLabels` / `UiText` to translate. The document schema is unchanged (schema 1); the only new load-time rejection is coordinates beyond `MAX_COORDINATE` (1e12).

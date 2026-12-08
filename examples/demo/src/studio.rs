@@ -17,8 +17,25 @@ use dioxus_map_editor::{
     registry::Registry,
     scene,
     session::{MapSession, Standalone},
+    surface::{self, RegionSurface, SurfaceKind},
     ui::{MapCanvas, MapCanvasHandle, TextEditorLabels},
 };
+
+fn surface_label(kind: SurfaceKind, l: Language) -> &'static str {
+    match kind {
+        SurfaceKind::Relief => l.text("Relief", "地形浮雕"),
+        SurfaceKind::Mountains => l.text("Mountains", "高山"),
+        SurfaceKind::Hills => l.text("Hills", "丘陵"),
+        SurfaceKind::Grassland => l.text("Grassland", "草地"),
+        SurfaceKind::Forest => l.text("Woodland", "密林"),
+        SurfaceKind::Water => l.text("Water", "水域"),
+        SurfaceKind::Desert => l.text("Desert", "荒漠"),
+        SurfaceKind::Marsh => l.text("Marsh", "沼泽"),
+        SurfaceKind::Tundra => l.text("Tundra", "雪原"),
+        SurfaceKind::City => l.text("City", "城邦"),
+        SurfaceKind::Flat => l.text("Solid", "纯色"),
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
@@ -175,6 +192,7 @@ fn Workspace(
     let mut show_plugins = use_signal(|| false);
     let mut plugins = use_signal(PluginHost::default);
     let mut initialized = use_signal(|| false);
+    let mut surface_seed = use_signal(|| 42_u64);
     use_drop(move || plugins.write().release());
     use_effect(move || {
         if initialized() {
@@ -543,6 +561,53 @@ fn Workspace(
                         }
                     }
                     if current == Mode::Land {
+                        {
+                            let active_kind = tools
+                                .read()
+                                .surface
+                                .as_ref()
+                                .map(|s| s.kind)
+                                .unwrap_or(SurfaceKind::Relief);
+                            let seed = surface_seed();
+                            rsx! {
+                                div { class: "studio-surface-section",
+                                    div { class: "studio-surface-head",
+                                        span { {language.text("Region surface", "区域地表")} }
+                                        button {
+                                            onclick: move |_| {
+                                                let next = surface_seed().wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                                                surface_seed.set(next);
+                                                let mut t = tools.write();
+                                                let kind = t.surface.as_ref().map(|s| s.kind).unwrap_or(SurfaceKind::Relief);
+                                                t.surface = Some(RegionSurface::new(kind, next));
+                                            },
+                                            {language.text("Shuffle", "换纹理")}
+                                        }
+                                    }
+                                    div { class: "studio-surface-grid",
+                                        for kind in SurfaceKind::ALL {
+                                            {
+                                                let uri = surface::preview_data_uri(kind, kind.default_fill(), seed, 48);
+                                                rsx! {
+                                                    button {
+                                                        key: "{kind.key()}",
+                                                        class: "studio-surface-btn",
+                                                        "aria-pressed": active_kind == kind,
+                                                        onclick: move |_| {
+                                                            let mut t = tools.write();
+                                                            t.surface = Some(RegionSurface::new(kind, seed));
+                                                            t.paint.fill = Some(kind.default_fill().into());
+                                                        },
+                                                        img { class: "studio-surface-swatch", src: "{uri}", alt: "" }
+                                                        span { "{surface_label(kind, language)}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         label { class: "studio-field",
                             span { {language.text("Draw mode", "绘制方式")} }
                             select {
@@ -739,6 +804,96 @@ fn Workspace(
                                 }
                             },
                             {language.text("Delete selection", "删除选择")}
+                        }
+                        if selected > 0
+                            && session
+                                .read()
+                                .snapshot()
+                                .document
+                                .objects
+                                .iter()
+                                .filter(|o| tools.read().selection.contains(&o.id))
+                                .all(|o| {
+                                    matches!(o.geometry, Geometry::Path { closed: true, .. })
+                                        && !o.extensions.contains_key("map:ribbon")
+                                })
+                        {
+                            {
+                                let current_surface = session
+                                    .read()
+                                    .snapshot()
+                                    .document
+                                    .objects
+                                    .iter()
+                                    .find(|o| tools.read().selection.contains(&o.id))
+                                    .and_then(|o| surface::effective_surface(o, true));
+                                let active_kind = current_surface
+                                    .as_ref()
+                                    .map(|s| s.kind)
+                                    .unwrap_or(SurfaceKind::Flat);
+                                let seed = current_surface
+                                    .as_ref()
+                                    .map(|s| s.seed)
+                                    .unwrap_or(surface_seed());
+                                rsx! {
+                                    div { class: "studio-surface-section",
+                                        div { class: "studio-surface-head",
+                                            span { {language.text("Region surface", "区域地表")} }
+                                            button {
+                                                onclick: move |_| {
+                                                    let next = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                                                    surface_seed.set(next);
+                                                    let result = surface::apply_surface(
+                                                        session.peek().snapshot(),
+                                                        &tools.peek().selection,
+                                                        Some(RegionSurface::new(active_kind, next)),
+                                                    );
+                                                    match result {
+                                                        Ok(commands) => {
+                                                            if let Some(h) = handle() {
+                                                                h.execute(commands);
+                                                            }
+                                                        }
+                                                        Err(e) => message.set(e.to_string()),
+                                                    }
+                                                },
+                                                {language.text("Shuffle", "换纹理")}
+                                            }
+                                        }
+                                        div { class: "studio-surface-grid",
+                                            for kind in SurfaceKind::ALL {
+                                                {
+                                                    let uri = surface::preview_data_uri(kind, kind.default_fill(), seed, 48);
+                                                    rsx! {
+                                                        button {
+                                                            key: "sel-{kind.key()}",
+                                                            class: "studio-surface-btn",
+                                                            "aria-pressed": active_kind == kind,
+                                                            onclick: move |_| {
+                                                                let result = surface::apply_surface(
+                                                                    session.peek().snapshot(),
+                                                                    &tools.peek().selection,
+                                                                    Some(RegionSurface::new(kind, seed)),
+                                                                );
+                                                                match result {
+                                                                    Ok(commands) => {
+                                                                        if let Some(h) = handle() {
+                                                                            h.execute(commands);
+                                                                        }
+                                                                    }
+                                                                    Err(e) => message.set(e.to_string()),
+                                                                }
+                                                            },
+                                                            img { class: "studio-surface-swatch", src: "{uri}", alt: "" }
+                                                            span { "{surface_label(kind, language)}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if selected > 0 && session.read().snapshot().document.objects.iter().filter(|o|tools.read().selection.contains(&o.id)).all(|o|matches!(o.geometry,Geometry::Stamp{..})) {
                             label{class:"studio-field",

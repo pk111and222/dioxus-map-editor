@@ -11,7 +11,7 @@
 ## 功能与体验
 
 - 自由笔刷、路径、文字、图章、选择与变换，以及图层、风格、撤销重做。
-- 地图模式：拖绘区域与海岸、带纹理的河流/道路带状区域、森林、山脉、命名地点。松手生效，一次撤销整笔；点击路径在节点数有效后逐点生效，无需 Finish。
+- 地图模式：拖绘区域与海岸并自动生成确定性地形浮雕，支持 11 种可随机换种的区域地表材质（浮雕、高山、丘陵、草地、密林、水域、荒漠、沼泽、雪原、城邦街区、纯色），以及带纹理的河流/道路、森林、山脉与命名地点。松手生效，一次撤销整笔；点击路径在节点数有效后逐点生效，无需 Finish。
 - `MapCanvas` 接受受控 signal，`MapCanvasHandle` 暴露操作接口；工具栏、属性面板、覆盖层与国际化都可用自己的 div 实现。`MapEditor` 提供可选默认界面。
 - 与渲染器无关的文档、原子命令批次、有限历史、异步保存回执与宿主地点绑定。
 - 可选 Rust 编译期插件：JSON/SVG 格式、植被画笔、可编辑罗盘、地图风格与图章包。缺失插件时保留载荷并显示可恢复占位。
@@ -23,18 +23,18 @@
 
 ## Cargo 接入
 
-需要 **Rust 1.85+**（edition 2021）、**Dioxus 0.7.10**。当前版本为 **0.2.0**（0.1 → 0.2 的变化见 [CHANGELOG](CHANGELOG.md)），可访问 [crates.io](https://crates.io/crates/dioxus-map-editor)、[API 文档](https://docs.rs/dioxus-map-editor) 与[在线官网](https://pk111and222.github.io/dioxus-map-editor/)。
+需要 **Rust 1.85+**（edition 2021）、**Dioxus 0.7.10**。当前版本为 **0.3.0**（0.2 → 0.3 的变化见 [CHANGELOG](CHANGELOG.md)），可访问 [crates.io](https://crates.io/crates/dioxus-map-editor)、[API 文档](https://docs.rs/dioxus-map-editor) 与[在线官网](https://pk111and222.github.io/dioxus-map-editor/)。
 
 ```toml
 [dependencies]
 dioxus = { version = "=0.7.10", features = ["web"] }
-dioxus-map-editor = { version = "0.2.0", features = ["official-plugins"] }
+dioxus-map-editor = { version = "0.3.0", features = ["official-plugins"] }
 ```
 
 已有 Dioxus 应用也可以运行：
 
 ```sh
-cargo add dioxus-map-editor@0.2.0 --features official-plugins
+cargo add dioxus-map-editor@0.3.0 --features official-plugins
 ```
 
 使用最新开发版本：
@@ -43,7 +43,7 @@ cargo add dioxus-map-editor@0.2.0 --features official-plugins
 dioxus-map-editor = { git = "https://github.com/pk111and222/dioxus-map-editor", features = ["official-plugins"] }
 ```
 
-库默认启用 `ui`，由应用选择 Dioxus `web` 或 `desktop` 渲染器。纯数据场景可设置 `default-features = false`；官方插件也支持无 UI 使用。直接依赖范围为 `serde = 1`、`serde_json = 1`（启用 `float_roundtrip`）；UI 另需 `web-time = 1.1` 和 Dioxus `=0.7.10`。传递依赖由 Cargo 解析，本仓库用 `Cargo.lock` 固定开发与官网构建版本。
+库默认启用 `ui`，由应用选择 Dioxus `web` 或 `desktop` 渲染器。纯数据场景可设置 `default-features = false`；官方插件也支持无 UI 使用。直接依赖范围为 `serde = 1`、`serde_json = 1`（启用 `float_roundtrip`）、`miniz_oxide = 0.8`（纯 Rust zlib 压缩，用于自包含程序化地表贴图）；UI 另需 `web-time = 1.1` 和 Dioxus `=0.7.10`。传递依赖由 Cargo 解析，本仓库用 `Cargo.lock` 固定开发与官网构建版本。
 
 | Feature | 能力 |
 | --- | --- |

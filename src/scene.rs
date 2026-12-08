@@ -341,6 +341,9 @@ fn segment_distance(p: Point, a: Point, b: Point) -> f64 {
     .clamp(0., 1.);
     p.distance(Point::new(a.x + u * dx, a.y + u * dy))
 }
+pub(crate) fn flatten_path(nodes: &[PathNode], closed: bool) -> Vec<Point> {
+    flatten(nodes, closed)
+}
 fn flatten(nodes: &[PathNode], closed: bool) -> Vec<Point> {
     let Some(first) = nodes.first() else {
         return vec![];
@@ -461,7 +464,7 @@ pub fn definitions(r: &Registry, prefix: &str) -> String {
             version: 1,
         },
     );
-    let _=write!(out,"<pattern id=\"{grain}\" width=\"13\" height=\"17\" patternUnits=\"userSpaceOnUse\"><circle cx=\"2\" cy=\"3\" r=\"0.5\" fill=\"currentColor\" opacity=\"0.08\"/><circle cx=\"10\" cy=\"12\" r=\"0.6\" fill=\"currentColor\" opacity=\"0.05\"/></pattern>");
+    let _ = write!(out, "<pattern id=\"{grain}\" width=\"36\" height=\"36\" patternUnits=\"userSpaceOnUse\"><circle cx=\"5\" cy=\"7\" r=\"0.6\" fill=\"currentColor\" opacity=\"0.05\"/><circle cx=\"19\" cy=\"14\" r=\"0.7\" fill=\"currentColor\" opacity=\"0.04\"/><circle cx=\"31\" cy=\"26\" r=\"0.55\" fill=\"currentColor\" opacity=\"0.05\"/><circle cx=\"11\" cy=\"29\" r=\"0.65\" fill=\"#ffffff\" opacity=\"0.07\"/><circle cx=\"27\" cy=\"8\" r=\"0.55\" fill=\"#ffffff\" opacity=\"0.06\"/></pattern>");
     let _ = write!(out, "<pattern id=\"{prefix}-water\" width=\"18\" height=\"12\" patternUnits=\"userSpaceOnUse\"><path d=\"M1 3 Q5 1 9 3 T17 3 M4 9h6\" fill=\"none\" stroke=\"#e4f0e9\" stroke-width=\"0.7\" opacity=\"0.65\"/></pattern><pattern id=\"{prefix}-road\" width=\"11\" height=\"13\" patternUnits=\"userSpaceOnUse\"><path d=\"M1 3l2 1m4 5l2-1\" stroke=\"#6d6248\" stroke-width=\"0.8\" opacity=\"0.45\"/><circle cx=\"6\" cy=\"3\" r=\"0.7\" fill=\"#f4e7c4\"/></pattern>");
     for stamp in r.stamps() {
         let _ = write!(out, "<g id=\"{}\">", resource_id(prefix, &stamp.resource));
@@ -479,12 +482,15 @@ pub fn definitions(r: &Registry, prefix: &str) -> String {
 }
 /// Deterministic paper treatment in world coordinates, excluding editor chrome.
 pub fn paper_svg(s: &MapSnapshot, r: &Registry, prefix: &str) -> String {
+    paper_rect_svg(s, r, prefix, s.document.frame)
+}
+/// Deterministic paper treatment covering an arbitrary world rectangle (e.g., an unbounded viewport).
+pub fn paper_rect_svg(s: &MapSnapshot, r: &Registry, prefix: &str, rect: WorldRect) -> String {
     let prefix = &safe_prefix(prefix);
     let style = r.style(&s.document.style);
-    if !style.artwork.paper_grain {
+    if !style.artwork.paper_grain || !rect.is_valid() {
         return String::new();
     }
-    let f = s.document.frame;
     let grain = resource_id(
         prefix,
         &ResourceRef {
@@ -492,10 +498,50 @@ pub fn paper_svg(s: &MapSnapshot, r: &Registry, prefix: &str) -> String {
             version: 1,
         },
     );
-    format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" color=\"{}\" fill=\"url(#{grain})\" pointer-events=\"none\"/>",f.min.x,f.min.y,f.width,f.height,escape_xml(&style.roles["ink"].color))
+    let ink = style
+        .roles
+        .get("ink")
+        .map(|p| p.color.as_str())
+        .unwrap_or("#46504b");
+    format!(
+        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" color=\"{}\" fill=\"url(#{grain})\" pointer-events=\"none\"/>",
+        rect.min.x,
+        rect.min.y,
+        rect.width,
+        rect.height,
+        escape_xml(ink)
+    )
+}
+fn is_huge_ground(nodes: &[PathNode]) -> bool {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    for n in nodes {
+        min_x = min_x.min(n.position.x);
+        min_y = min_y.min(n.position.y);
+        max_x = max_x.max(n.position.x);
+        max_y = max_y.max(n.position.y);
+    }
+    (max_x - min_x) > 2400.0 || (max_y - min_y) > 2400.0
 }
 /// Render one object. Unknown symbols show a recoverable placeholder.
 pub fn object_svg(o: &MapObject, s: &MapSnapshot, r: &Registry, prefix: &str) -> String {
+    render_object_svg(o, s, r, prefix, false)
+}
+/// Fast preview rendering for interactive brush gestures (skips procedural surface rasterization).
+pub fn object_preview_svg(o: &MapObject, s: &MapSnapshot, r: &Registry, prefix: &str) -> String {
+    render_object_svg(o, s, r, prefix, true)
+}
+fn render_object_svg(
+    o: &MapObject,
+    s: &MapSnapshot,
+    r: &Registry,
+    prefix: &str,
+    preview: bool,
+) -> String {
     let prefix = &safe_prefix(prefix);
     let p = r.paint(&s.document.style, &o.paint);
     let color = escape_xml(&p.color);
@@ -527,25 +573,54 @@ pub fn object_svg(o: &MapObject, s: &MapSnapshot, r: &Registry, prefix: &str) ->
             return out;
         }
         let artwork = &r.style(&s.document.style).artwork;
-        if closed && o.paint.role == "land" && artwork.coast_width > 0. {
-            for (factor, opacity) in [(1., 0.07), (0.65, 0.10), (0.3, 0.16)] {
-                let _=write!(out,"<path data-coast=\"true\" d=\"{}\" fill=\"none\" stroke-width=\"{}\" opacity=\"{opacity}\"/>",path_data(&nodes,true),artwork.coast_width*factor);
+        let data = path_data(&nodes, closed);
+        let huge = closed && is_huge_ground(&nodes);
+        if closed && o.paint.role == "land" && artwork.coast_width > 0. && !huge {
+            if artwork.terrain_relief {
+                for (factor, opacity) in [(1.65, 0.08), (1.0, 0.12), (0.45, 0.17)] {
+                    let _ = write!(
+                        out,
+                        "<path data-coast=\"true\" d=\"{data}\" fill=\"none\" stroke=\"#d8e7ee\" stroke-width=\"{}\" opacity=\"{opacity}\"/>",
+                        artwork.coast_width * factor
+                    );
+                }
+                let _ = write!(
+                    out,
+                    "<path data-shore-shadow=\"true\" transform=\"translate(2.5 -3)\" d=\"{data}\" fill=\"#233544\" stroke=\"none\" opacity=\"0.11\"/>"
+                );
+            } else {
+                for (factor, opacity) in [(1., 0.07), (0.65, 0.10), (0.3, 0.16)] {
+                    let _=write!(out,"<path data-coast=\"true\" d=\"{data}\" fill=\"none\" stroke-width=\"{}\" opacity=\"{opacity}\"/>",artwork.coast_width*factor);
+                }
             }
         }
-        let _ = write!(
-            out,
-            "<path d=\"{}\" {}/>",
-            path_data(&nodes, closed),
-            if !closed {
-                if o.paint.role == "trail" {
-                    "fill=\"none\" stroke-dasharray=\"8 6\""
+        let surface_svg = if closed && !preview && fill != "none" {
+            crate::surface::effective_surface(o, artwork.terrain_relief).and_then(|cfg| {
+                crate::surface::render_region_svg(&o.id, prefix, &nodes, &data, fill, &cfg)
+            })
+        } else {
+            None
+        };
+        if let Some(surface_fragment) = surface_svg {
+            let _ = write!(
+                out,
+                "<path d=\"{data}\" stroke=\"none\"/>{surface_fragment}<path d=\"{data}\" fill=\"none\"/>"
+            );
+        } else {
+            let _ = write!(
+                out,
+                "<path d=\"{data}\" {}/>",
+                if !closed {
+                    if o.paint.role == "trail" {
+                        "fill=\"none\" stroke-dasharray=\"8 6\""
+                    } else {
+                        "fill=\"none\""
+                    }
                 } else {
-                    "fill=\"none\""
+                    ""
                 }
-            } else {
-                ""
-            }
-        );
+            );
+        }
     } else {
         match &o.geometry {
             Geometry::Custom {

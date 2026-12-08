@@ -11,7 +11,7 @@ An embeddable SVG map editor for **Rust and Dioxus**. Draw paper-style fantasy m
 ## What it does
 
 - Freehand brushes, paths, text, stamps, selection and transforms; layers, styles, undo and redo.
-- Drag-to-draw regions/coastlines, textured river/road ribbons, forests, mountains and named places. Release applies a stroke; one undo removes it. Click paths apply each valid node without Finish.
+- Drag-to-draw regions/coastlines with deterministic shaded terrain relief and 11 seeded procedural surfaces (mountains, hills, grassland, woodland, bathymetric water, desert dunes, marsh, tundra, city blocks, solid), plus textured river/road ribbons, forests, mountains and named places. Release applies a stroke; one undo removes it. Click paths apply each valid node without Finish.
 - `MapCanvas` with controlled signals and `MapCanvasHandle`: compose your own divs, toolbar, inspector, overlays and translations. `MapEditor` provides an optional default interface.
 - Renderer-independent documents, atomic command batches, bounded history, asynchronous save receipts and host-owned place bindings.
 - Optional compiled Rust plugins: JSON/SVG formats, foliage brush, editable compass and an atlas style/symbol pack. Missing-provider payloads survive saving and render recoverable placeholders.
@@ -23,18 +23,18 @@ The [live demo](https://pk111and222.github.io/dioxus-map-editor/#playground) is 
 
 ## Use with Cargo
 
-Requires **Rust 1.85+** (edition 2021) and **Dioxus 0.7.10**. The current release is **0.2.0** (see the [changelog](CHANGELOG.md) for 0.1 → 0.2 changes). See [crates.io](https://crates.io/crates/dioxus-map-editor), [API reference](https://docs.rs/dioxus-map-editor) and the [live website](https://pk111and222.github.io/dioxus-map-editor/).
+Requires **Rust 1.85+** (edition 2021) and **Dioxus 0.7.10**. The current release is **0.3.0** (see the [changelog](CHANGELOG.md) for 0.2 → 0.3 changes). See [crates.io](https://crates.io/crates/dioxus-map-editor), [API reference](https://docs.rs/dioxus-map-editor) and the [live website](https://pk111and222.github.io/dioxus-map-editor/).
 
 ```toml
 [dependencies]
 dioxus = { version = "=0.7.10", features = ["web"] }
-dioxus-map-editor = { version = "0.2.0", features = ["official-plugins"] }
+dioxus-map-editor = { version = "0.3.0", features = ["official-plugins"] }
 ```
 
 Or add the crate to an existing Dioxus application:
 
 ```sh
-cargo add dioxus-map-editor@0.2.0 --features official-plugins
+cargo add dioxus-map-editor@0.3.0 --features official-plugins
 ```
 
 To use the latest development revision:
@@ -43,7 +43,7 @@ To use the latest development revision:
 dioxus-map-editor = { git = "https://github.com/pk111and222/dioxus-map-editor", features = ["official-plugins"] }
 ```
 
-The library's default `ui` feature **does not select a renderer**. Your application enables Dioxus `web` or `desktop`. Core-only applications can use `default-features = false`; all official plugins also work without UI. Runtime dependency ranges are `serde = 1`, `serde_json = 1` (with `float_roundtrip`), and, with UI, `web-time = 1.1` and Dioxus `=0.7.10`. Cargo resolves transitive dependencies; this repository's `Cargo.lock` pins development and website builds.
+The library's default `ui` feature **does not select a renderer**. Your application enables Dioxus `web` or `desktop`. Core-only applications can use `default-features = false`; all official plugins also work without UI. Runtime dependency ranges are `serde = 1`, `serde_json = 1` (with `float_roundtrip`), `miniz_oxide = 0.8` (pure Rust zlib compression for self-contained procedural surface rasters), and, with UI, `web-time = 1.1` and Dioxus `=0.7.10`. Cargo resolves transitive dependencies; this repository's `Cargo.lock` pins development and website builds.
 
 | Feature | Provides |
 | --- | --- |

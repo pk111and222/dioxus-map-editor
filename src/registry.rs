@@ -42,6 +42,8 @@ pub struct MapArtwork {
     pub paper_grain: bool,
     /// Use a serif stack for map labels instead of the system UI font.
     pub serif_labels: bool,
+    /// Apply deterministic shaded relief and cartographic surface fills to closed regions.
+    pub terrain_relief: bool,
 }
 /// Safe code-native symbol path; never raw SVG or external URLs.
 #[derive(Clone, Debug, PartialEq)]
@@ -278,25 +280,26 @@ impl Default for Registry {
         let mut atlas = result.style(&reference("builtin:paper")).clone();
         atlas.resource = reference("builtin:atlas");
         atlas.name = "Paper atlas".into();
-        atlas.background = "#bdcbc6".into();
+        atlas.background = "#a7bcc8".into();
         atlas.artwork = MapArtwork {
-            coast_width: 18.,
+            coast_width: 20.,
             paper_grain: true,
             serif_labels: true,
+            terrain_relief: true,
         };
         for (role, color, fill, width) in [
-            ("ink", "#555541", None, 1.2),
-            ("label", "#555541", None, 18.),
-            ("land", "#7e856c", Some("#e3dcc0"), 1.1),
-            ("water", "#769397", Some("#b6cdca"), 1.),
-            ("lake", "#769397", Some("#b6cdca"), 1.),
-            ("forest", "#9ca985", Some("#b8bd99"), 0.7),
-            ("vegetation", "#53684e", Some("#a8b18d"), 0.75),
-            ("mountain", "#696550", Some("#d4cfb7"), 0.85),
-            ("river", "#82a8aa", None, 4.),
-            ("road", "#a38b64", None, 2.),
-            ("trail", "#9a886b", None, 1.5),
-            ("node", "#555541", Some("#e9e2c9"), 1.),
+            ("ink", "#46504b", None, 1.2),
+            ("label", "#3e484a", None, 18.),
+            ("land", "#838878", Some("#ece3c9"), 0.75),
+            ("water", "#6e8e9c", Some("#a6c2ce"), 0.85),
+            ("lake", "#6e8e9c", Some("#a6c2ce"), 0.85),
+            ("forest", "#5a7254", Some("#bccba9"), 0.7),
+            ("vegetation", "#2f4a36", Some("#48694b"), 0.65),
+            ("mountain", "#6a6454", Some("#d8d0bc"), 0.8),
+            ("river", "#6a95ab", None, 2.8),
+            ("road", "#8e7858", None, 1.8),
+            ("trail", "#8c7c63", None, 1.4),
+            ("node", "#2f4354", Some("#ffffff"), 1.2),
         ] {
             atlas.roles.insert(
                 role.into(),

@@ -1,5 +1,11 @@
 //! Original, editable reference map. All details are normal persisted objects.
-use dioxus_map_editor::{document::*, error::MapResult, geometry::*, map};
+use dioxus_map_editor::{
+    document::*,
+    error::MapResult,
+    geometry::*,
+    map,
+    surface::{self, RegionSurface, SurfaceKind},
+};
 
 fn resource(key: &str) -> ResourceRef {
     ResourceRef {
@@ -17,9 +23,10 @@ fn object(
     geometry: Geometry,
     fill: Option<&str>,
     width: Option<f64>,
-) {
+) -> usize {
+    let idx = doc.objects.len();
     doc.objects.push(MapObject {
-        id: ObjectId(format!("sample-{}", doc.objects.len())),
+        id: ObjectId(format!("sample-{idx}")),
         layer_id: layer.into(),
         geometry,
         paint: Paint {
@@ -30,6 +37,7 @@ fn object(
         },
         extensions: Extensions::new(),
     });
+    idx
 }
 fn path(
     doc: &mut MapDocument,
@@ -39,7 +47,7 @@ fn path(
     closed: bool,
     fill: Option<&str>,
     width: Option<f64>,
-) {
+) -> usize {
     object(
         doc,
         layer,
@@ -59,7 +67,7 @@ fn path(
         },
         fill,
         width,
-    );
+    )
 }
 fn label(doc: &mut MapDocument, text: &str, x: f64, y: f64, size: f64, rotation: f64) {
     object(
@@ -79,6 +87,28 @@ fn label(doc: &mut MapDocument, text: &str, x: f64, y: f64, size: f64, rotation:
     );
 }
 
+fn organic_island(cx: f64, cy: f64, rx: f64, ry: f64, phase: f64, steps: usize) -> Vec<(f64, f64)> {
+    (0..steps)
+        .map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / steps as f64;
+            let r = 1.0
+                + 0.11 * (a * 2.0 + phase).sin()
+                + 0.08 * (a * 3.0 - phase * 1.3).cos()
+                + 0.045 * (a * 7.0 + phase * 2.1).sin()
+                + 0.022 * (a * 13.0 - phase).cos();
+            let bay = if (a - 1.55).abs() < 0.42 {
+                0.15 * (1.0 - (a - 1.55).abs() / 0.42)
+            } else {
+                0.0
+            };
+            (
+                cx + (r - bay * 0.4) * rx * a.cos(),
+                cy + (r - bay) * ry * a.sin(),
+            )
+        })
+        .collect()
+}
+
 pub(crate) fn sample() -> MapResult<MapSnapshot> {
     let mut doc = MapDocument::new("atlas-studio");
     doc.style = resource("builtin:atlas");
@@ -94,69 +124,102 @@ pub(crate) fn sample() -> MapResult<MapSnapshot> {
         Layer::new("places", "地点"),
         Layer::new("labels", "地图文字"),
     ];
-    // Deterministic coastline with several scales of variation and a western inlet.
-    let coast = (0..104)
-        .map(|i| {
-            let a = i as f64 * std::f64::consts::TAU / 104.;
-            let r =
-                1. + 0.10 * (a * 3. + 1.).sin() + 0.045 * (a * 9.).cos() + 0.022 * (a * 23.).sin();
-            let inlet = if (a - 3.1).abs() < 0.45 {
-                0.14 * (1. - (a - 3.1).abs() / 0.45)
-            } else {
-                0.
-            };
-            (
-                474. + (r - inlet) * 238. * a.cos(),
-                379. + r * 266. * a.sin(),
-            )
-        })
-        .collect::<Vec<_>>();
-    path(&mut doc, "land", "land", &coast, true, None, None);
-    path(
+
+    // Northern mainland: dramatic parchment shaded relief with alpine peaks.
+    let north = organic_island(376., 210., 290., 126., 0.8, 96);
+    let north_idx = path(
         &mut doc,
         "land",
-        "forest",
-        &[
-            (310., 280.),
-            (359., 214.),
-            (445., 235.),
-            (473., 331.),
-            (432., 422.),
-            (331., 431.),
-            (295., 360.),
-        ],
+        "land",
+        &north,
         true,
-        Some("#d4d3b3"),
-        Some(0.05),
+        Some("#ebe1c7"),
+        None,
     );
-    path(
+    let mut north_surf = RegionSurface::new(SurfaceKind::Relief, 42);
+    north_surf.relief = 1.25;
+    surface::set_surface(&mut doc.objects[north_idx], north_surf)?;
+
+    // Southern province: soft sage relief with rolling highlands and inland woodlands.
+    let south = organic_island(455., 538., 286., 124., 2.4, 96);
+    let south_idx = path(
         &mut doc,
         "land",
-        "forest",
-        &[
-            (300., 499.),
-            (427., 482.),
-            (500., 528.),
-            (610., 550.),
-            (584., 613.),
-            (422., 612.),
-            (302., 574.),
-        ],
+        "land",
+        &south,
         true,
-        Some("#dad7b9"),
-        Some(0.05),
+        Some("#dde5c8"),
+        None,
     );
-    let mut seed = 1982_u64;
+    let mut south_surf = RegionSurface::new(SurfaceKind::Relief, 137);
+    south_surf.relief = 1.1;
+    surface::set_surface(&mut doc.objects[south_idx], south_surf)?;
+
+    // Eastern islets.
+    let islet_a = organic_island(756., 318., 54., 48., 1.7, 40);
+    let a_idx = path(
+        &mut doc,
+        "land",
+        "land",
+        &islet_a,
+        true,
+        Some("#e8ddc2"),
+        None,
+    );
+    surface::set_surface(
+        &mut doc.objects[a_idx],
+        RegionSurface::new(SurfaceKind::Hills, 91),
+    )?;
+
+    let islet_b = organic_island(738., 416., 24., 13., 3.1, 24);
+    let b_idx = path(
+        &mut doc,
+        "land",
+        "land",
+        &islet_b,
+        true,
+        Some("#e4dac0"),
+        None,
+    );
+    surface::set_surface(
+        &mut doc.objects[b_idx],
+        RegionSurface::new(SurfaceKind::Relief, 19),
+    )?;
+
+    // Small misty inland lake in the southern basin.
+    let lake = organic_island(536., 548., 38., 22., 0.5, 32);
+    let lake_idx = path(
+        &mut doc,
+        "land",
+        "lake",
+        &lake,
+        true,
+        Some("#9ec0cf"),
+        Some(0.8),
+    );
+    surface::set_surface(
+        &mut doc.objects[lake_idx],
+        RegionSurface::new(SurfaceKind::Water, 55),
+    )?;
+
+    // Delicate clustered pine woodlands nestled along valleys and slopes.
+    let mut seed = 2026_u64;
     let mut rand = || {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         (seed >> 11) as f64 / ((1_u64 << 53) as f64)
     };
     let mut trees = Vec::new();
-    for _ in 0..172 {
-        let x = 303. + rand() * 166.;
-        let y = 231. + rand() * 202.;
-        let size = 0.37 + rand() * 0.24;
-        if ((x - 383.) / 79.).powi(2) + ((y - 332.) / 101.).powi(2) < 1. {
+    for (cx, cy, rx, ry, count) in [
+        (338., 498., 56., 24., 38),
+        (415., 590., 36., 20., 22),
+        (560., 235., 42., 22., 20),
+    ] {
+        for _ in 0..count {
+            let a = rand() * std::f64::consts::TAU;
+            let rad = rand().sqrt();
+            let x = cx + a.cos() * rx * rad;
+            let y = cy + a.sin() * ry * rad;
+            let size = 0.24 + rand() * 0.16;
             trees.push((x, y, size));
         }
     }
@@ -178,74 +241,63 @@ pub(crate) fn sample() -> MapResult<MapSnapshot> {
             None,
         );
     }
-    for i in 0..18 {
-        let x = 410. + i as f64 * 7. + (rand() - 0.5) * 49.;
-        let y = 182. + i as f64 * 11. + (rand() - 0.5) * 17.;
-        let scale = 0.65 + rand() * 0.62;
-        object(
-            &mut doc,
-            "relief",
-            "mountain",
-            Geometry::Stamp {
-                stamp: resource("builtin:ridge"),
-                transform: Transform {
-                    translation: point(x, y),
-                    scale,
-                    rotation: 0.,
-                },
-            },
-            None,
-            None,
-        );
-    }
+
+    // Graceful rivers flowing down from peaks to the strait.
     path(
         &mut doc,
         "routes",
         "river",
-        &[
-            (501., 278.),
-            (493., 310.),
-            (511., 339.),
-            (492., 374.),
-            (497., 412.),
-            (515., 443.),
-            (521., 479.),
-            (555., 509.),
-            (583., 532.),
-            (607., 555.),
-            (626., 605.),
-        ],
+        &[(282., 212.), (296., 244.), (310., 278.), (325., 312.)],
         false,
         None,
-        Some(4.2),
+        Some(2.2),
     );
     path(
         &mut doc,
         "routes",
         "river",
-        &[(450., 337.), (475., 348.), (499., 362.)],
+        &[(262., 238.), (286., 254.), (306., 272.)],
         false,
         None,
-        Some(1.7),
+        Some(1.4),
     );
+    path(
+        &mut doc,
+        "routes",
+        "river",
+        &[(504., 184.), (522., 214.), (538., 252.), (552., 284.)],
+        false,
+        None,
+        Some(2.0),
+    );
+    path(
+        &mut doc,
+        "routes",
+        "river",
+        &[(428., 446.), (434., 486.), (442., 530.), (446., 566.)],
+        false,
+        None,
+        Some(2.2),
+    );
+
+    // Coastal sea lane / route.
     path(
         &mut doc,
         "routes",
         "trail",
-        &[
-            (369., 480.),
-            (420., 478.),
-            (467., 493.),
-            (521., 517.),
-            (576., 531.),
-            (610., 552.),
-        ],
+        &[(324., 318.), (402., 328.), (484., 314.), (554., 286.)],
         false,
         None,
-        None,
+        Some(1.8),
     );
-    for (name, x, y) in [("灰港", 610., 552.), ("守望塔", 369., 480.)] {
-        object(
+
+    for (name, x, y) in [
+        ("青渡口", 324., 316.),
+        ("临江驿", 554., 284.),
+        ("白帝城", 446., 542.),
+        ("栖心屿", 738., 324.),
+    ] {
+        let idx = object(
             &mut doc,
             "places",
             "node",
@@ -253,60 +305,59 @@ pub(crate) fn sample() -> MapResult<MapSnapshot> {
                 stamp: resource("builtin:citadel"),
                 transform: Transform {
                     translation: point(x, y),
-                    scale: 0.85,
+                    scale: 0.72,
                     rotation: 0.,
                 },
             },
             None,
             None,
         );
-        if let Some(o) = doc.objects.last_mut() {
-            map::set_node_label(o, name.into(), Point::new(23., 0.))?;
-        }
+        map::set_node_label(&mut doc.objects[idx], name.into(), Point::new(18., -4.))?;
     }
-    label(&mut doc, "苍 翠 林 地", 289., 449., 15., 12.);
-    label(&mut doc, "雾 脊 山 脉", 564., 241., 15., -64.);
-    label(&mut doc, "低 地 原 野", 342., 561., 13., 0.);
-    label(&mut doc, "西 境 海", 135., 391., 16., 76.);
-    label(&mut doc, "静 默 湾", 790., 330., 16., -76.);
-    label(&mut doc, "长 河", 551., 424., 12., -60.);
-    label(&mut doc, "雾岸群岛", 65., 644., 24., 0.);
-    label(&mut doc, "THE MISTWARD ISLES", 65., 669., 10., 0.);
-    label(&mut doc, "N", 797., 101., 12., 0.);
+
+    label(&mut doc, "苍 梧 群 峰", 256., 152., 15., 0.);
+    label(&mut doc, "沧 澜 海 峡", 476., 386., 13., 0.);
+    label(&mut doc, "东 溟 海", 748., 568., 13., 0.);
+    label(&mut doc, "沧澜流域 · 总图", 46., 66., 22., 0.);
+    label(&mut doc, "CANGLAN RIVER BASIN", 46., 89., 10., 0.);
+
+    // Minimalist compass rose & scale bar in corners.
+    label(&mut doc, "N", 89., 582., 11., 0.);
     path(
         &mut doc,
         "labels",
         "ink",
         &[
-            (800., 118.),
-            (795., 143.),
-            (800., 163.),
-            (805., 143.),
-            (800., 118.),
+            (93., 598.),
+            (88., 624.),
+            (93., 644.),
+            (98., 624.),
+            (93., 598.),
         ],
-        false,
-        None,
-        Some(0.7),
-    );
-    path(
-        &mut doc,
-        "labels",
-        "ink",
-        &[(779., 143.), (821., 143.)],
-        false,
-        None,
-        Some(0.7),
-    );
-    path(
-        &mut doc,
-        "labels",
-        "ink",
-        &[(66., 690.), (156., 690.)],
         false,
         None,
         Some(0.8),
     );
-    label(&mut doc, "50 里", 166., 694., 10., 0.);
+    path(
+        &mut doc,
+        "labels",
+        "ink",
+        &[(71., 624.), (115., 624.)],
+        false,
+        None,
+        Some(0.8),
+    );
+    path(
+        &mut doc,
+        "labels",
+        "ink",
+        &[(748., 686.), (848., 686.)],
+        false,
+        None,
+        Some(1.4),
+    );
+    label(&mut doc, "50 里", 858., 690., 11., 0.);
+
     let snapshot = MapSnapshot::standalone(doc);
     snapshot.validate(&Limits::default())?;
     Ok(snapshot)
@@ -323,6 +374,7 @@ mod tests {
             dioxus_map_editor::export::export_svg(&map, &registry, &Limits::default()).unwrap();
         assert!(svg.warnings.is_empty());
         assert!(svg.svg.contains("data-coast"));
+        assert!(svg.svg.contains("data-surface=\"relief\""));
         let stored = dioxus_map_editor::storage::StoredMap::from_snapshot(&map);
         let json = stored.encode(&Limits::default()).unwrap();
         let reopened =

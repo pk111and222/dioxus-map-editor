@@ -1352,14 +1352,30 @@ fn SceneContent(c: Canvas, objects: Rc<Vec<Rc<scene::SceneObject>>>, prefix: Str
         .options
         .constrain_to_frame
         .then(|| format!("url(#{prefix}-frame)"));
+    let frame_fill = if c.options.constrain_to_frame {
+        bg.as_str()
+    } else {
+        "none"
+    };
+    let paper_rect = if c.options.constrain_to_frame {
+        frame
+    } else {
+        let tl = view.screen_to_world(Point::new(-64.0, -64.0));
+        let br = view.screen_to_world(Point::new(4096.0, 2560.0));
+        WorldRect {
+            min: Point::new(tl.x.min(br.x), tl.y.min(br.y)),
+            width: (br.x - tl.x).abs().max(1.0),
+            height: (br.y - tl.y).abs().max(1.0),
+        }
+    };
     rsx! {g{transform:"translate({origin.x} {origin.y}) scale({scale} -{scale})",clip_path:clip,
-        rect{x:frame.min.x,y:frame.min.y,width:frame.width,height:frame.height,class:"dme-frame-outline",fill:bg,stroke:"#b4bcb1",stroke_width:1./scale}
+        rect{x:frame.min.x,y:frame.min.y,width:frame.width,height:frame.height,class:"dme-frame-outline",fill:frame_fill,stroke:"#b4bcb1",stroke_width:1./scale}
         for object in objects.iter() {
             g{key:"{object.id}",transform:if moving&&selected.contains(&object.id){transform.clone()}else{String::new()},
                 if !(node&&selected.contains(&object.id)){ObjectFragment{object:object.clone()}}
             }
         }
-        g{dangerous_inner_html:scene::paper_svg(snapshot.snapshot(),&c.registry.read(),&prefix)}
+        g{dangerous_inner_html:scene::paper_rect_svg(snapshot.snapshot(),&c.registry.read(),&prefix,paper_rect)}
     }}
 }
 #[component]
@@ -1422,7 +1438,7 @@ fn CanvasPreview(c: Canvas, prefix: String) -> Element {
                     if let Command::PutObject { object, .. } = c {
                         Some((
                             object.id.clone(),
-                            scene::object_svg(&object, s.snapshot(), &r, &prefix),
+                            scene::object_preview_svg(&object, s.snapshot(), &r, &prefix),
                         ))
                     } else {
                         None
@@ -1451,7 +1467,7 @@ fn CanvasPreview(c: Canvas, prefix: String) -> Element {
                         if let Command::PutObject { object, .. } = command {
                             Some((
                                 object.id.clone(),
-                                scene::object_svg(&object, s.snapshot(), &r, &prefix),
+                                scene::object_preview_svg(&object, s.snapshot(), &r, &prefix),
                             ))
                         } else {
                             None
@@ -1731,7 +1747,13 @@ pub fn EditorProperties(
             }
             label{{ui.get("Object layer")} select{"aria-label":ui.get("Object layer"),value:object.layer_id.to_string(),onchange:move|e|{let id=LayerId(e.value());let commands=patch_selection(session.peek().snapshot(),&tools.peek(),|o|o.layer_id=id.clone());apply(session,message,Ok(commands));},for layer in &layers {option{value:layer.id.to_string(),"{layer.name}"}}}}
             label{{ui.get("Semantic color")} button{onclick:move|_|{tools.write().paint=Paint::default();let commands=patch_selection(session.peek().snapshot(),&tools.peek(),|o|o.paint=Paint{role:o.paint.role.clone(),..Paint::default()});apply(session,message,Ok(commands));},{ui.get("Follow map style")}}}
-            if let Geometry::Path{nodes,closed,..}=&object.geometry { {let count=nodes.len();let closed=*closed;rsx!{
+            if let Geometry::Path{nodes,closed,..}=&object.geometry { {let count=nodes.len();let closed=*closed;let surface_val=crate::surface::surface(&object).map(|s|s.kind.key().to_string()).unwrap_or_default();let seed_val=crate::surface::surface(&object).map(|s|s.seed).unwrap_or(1);rsx!{
+                if closed {
+                    label{{ui.get("Surface")} select{"aria-label":ui.get("Surface"),value:surface_val,onchange:move|e|{let key=e.value();let cfg=crate::surface::SurfaceKind::from_key(&key).map(|k|crate::surface::RegionSurface::new(k,seed_val));let result=crate::surface::apply_surface(session.peek().snapshot(),&tools.peek().selection,cfg);apply(session,message,result);},
+                        option{value:"",{ui.get("Follow map style")}}
+                        for kind in crate::surface::SurfaceKind::ALL {option{value:kind.key(),"{kind.name()}"}}
+                    }}
+                }
                 label{{ui.get("Node index")} input{r#type:"number",min:"0",max:count.saturating_sub(1),"aria-label":ui.get("Node index"),value:node_index(),onchange:move|e|{if let Ok(i)=e.value().parse::<usize>(){node_index.set(i.min(count.saturating_sub(1)));}}}}
                 div{class:"dme-property-actions",
                     button{onclick:move|_|{let i=node_index();let commands=patch_selection(session.peek().snapshot(),&tools.peek(),|o|if let Geometry::Path{nodes,..}=&mut o.geometry{if let Some(a)=nodes.get(i){let b=nodes.get(i+1).or_else(||nodes.first()).unwrap_or(a);let p=Point::new((a.position.x+b.position.x)/2.,(a.position.y+b.position.y)/2.);nodes.insert(i+1,PathNode{position:p,incoming:None,outgoing:None});}});apply(session,message,Ok(commands));},{ui.get("Insert node")}}

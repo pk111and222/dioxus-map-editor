@@ -21,6 +21,7 @@ pub mod registry;
 pub mod scene;
 pub mod session;
 pub mod storage;
+pub mod surface;
 
 #[cfg(feature = "ui")]
 pub mod ui;
